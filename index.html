@@ -1,0 +1,1671 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rekap Absensi Siswa — Persiapan Rapor (Sakit, Izin, Alpha)</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- SheetJS (XLSX) untuk Upload Daftar Siswa & Download Rekap Excel (.xlsx) -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+
+  <!-- Google Fonts: Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+
+    .header-gradient {
+      background: linear-gradient(135deg, #0f4c5c 0%, #115e73 55%, #0e7490 100%);
+    }
+
+    .card-surface {
+      background-color: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 1rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+
+    /* Kolom Sticky Kiri & Kanan agar Nama Siswa dan Total Semester selalu terlihat saat scroll horizontal */
+    .sticky-col-no {
+      position: sticky;
+      left: 0;
+      z-index: 15;
+    }
+
+    .sticky-col-name {
+      position: sticky;
+      left: 2.75rem; /* 44px = lebar kolom No */
+      z-index: 15;
+      box-shadow: 4px 0 8px -4px rgba(15, 23, 42, 0.08);
+    }
+
+    .sticky-col-summary {
+      position: sticky;
+      right: 0;
+      z-index: 15;
+      box-shadow: -4px 0 8px -4px rgba(15, 23, 42, 0.08);
+    }
+
+    thead .sticky-col-no,
+    thead .sticky-col-name,
+    thead .sticky-col-summary {
+      z-index: 25;
+    }
+
+    /* Input angka absensi yang padat & nyaman diketik cepat */
+    .absen-input {
+      width: 2.15rem;
+      height: 1.85rem;
+      padding: 0 0.1rem;
+      text-align: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid #e2e8f0;
+      border-radius: 0.42rem;
+      background-color: #ffffff;
+      color: #94a3b8;
+      outline: none;
+      transition: all 0.12s ease;
+    }
+
+    .absen-input:hover {
+      border-color: #94a3b8;
+    }
+
+    .absen-input:focus {
+      border-color: #0e7490;
+      background-color: #ffffff;
+      color: #0f172a;
+      box-shadow: 0 0 0 2px rgba(14, 116, 144, 0.22);
+      transform: scale(1.04);
+      z-index: 5;
+      position: relative;
+    }
+
+    /* Pewarnaan otomatis saat nilai > 0 agar langsung terbaca mata */
+    .absen-input.has-sakit {
+      background-color: #fef3c7;
+      border-color: #f59e0b;
+      color: #92400e;
+      font-weight: 800;
+    }
+
+    .absen-input.has-izin {
+      background-color: #e0f2fe;
+      border-color: #0284c7;
+      color: #075985;
+      font-weight: 800;
+    }
+
+    .absen-input.has-alpha {
+      background-color: #ffe4e6;
+      border-color: #e11d48;
+      color: #9f1239;
+      font-weight: 800;
+    }
+
+    /* Hilangkan spinner angka bawaan browser */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+
+    /* Animasi Pop-up Sukses Upload & Simpan */
+    @keyframes popInBounce {
+      0% { opacity: 0; transform: scale(0.86) translateY(12px); }
+      65% { opacity: 1; transform: scale(1.02) translateY(-2px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    @keyframes checkDraw {
+      0% { stroke-dashoffset: 36; }
+      100% { stroke-dashoffset: 0; }
+    }
+
+    @keyframes ringPulse {
+      0% { transform: scale(0.92); opacity: 0.75; }
+      100% { transform: scale(1.38); opacity: 0; }
+    }
+
+    .animate-popup-card {
+      animation: popInBounce 0.34s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .animate-check-path {
+      stroke-dasharray: 36;
+      stroke-dashoffset: 36;
+      animation: checkDraw 0.42s ease-out 0.14s forwards;
+    }
+
+    .animate-ping-ring {
+      animation: ringPulse 1.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+
+    /* Tampilan Cetak / PDF */
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #ffffff !important; color: #000000 !important; }
+      .card-surface { box-shadow: none !important; border: none !important; }
+      .sticky-col-no, .sticky-col-name, .sticky-col-summary {
+        position: static !important;
+        box-shadow: none !important;
+      }
+      table { width: 100% !important; border-collapse: collapse !important; font-size: 10px !important; }
+      th, td { border: 1px solid #475569 !important; padding: 3px 4px !important; }
+      .absen-input { border: none !important; background: transparent !important; width: 1.5rem !important; height: auto !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- =====================================================================
+       TOAST NOTIFIKASI, MODAL KONFIRMASI, MODAL PASTE NAMA & POPUP UPLOAD
+       ===================================================================== -->
+  <div id="toast-container" class="no-print fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Modal Konfirmasi Umum -->
+  <div id="custom-modal" class="no-print hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-6">
+      <div class="flex items-start gap-3.5">
+        <div class="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-800 flex items-center justify-center shrink-0 font-extrabold text-base">!</div>
+        <div class="flex-1">
+          <h3 id="modal-title" class="text-base font-extrabold text-slate-900">Konfirmasi</h3>
+          <p id="modal-message" class="text-xs sm:text-sm text-slate-600 mt-1.5 leading-relaxed whitespace-pre-line"></p>
+        </div>
+      </div>
+      <div class="mt-6 flex justify-end gap-2.5">
+        <button type="button" onclick="ModalUI.close()" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+          Batal
+        </button>
+        <button type="button" id="modal-confirm-btn" class="px-4 py-2 rounded-xl text-xs font-bold bg-cyan-800 hover:bg-cyan-900 text-white transition cursor-pointer">
+          Ya, Lanjutkan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Tempel Daftar Nama Siswa Sekaligus (Copy-Paste dari Excel/WA/Word) -->
+  <div id="paste-names-modal" class="no-print hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onclick="if(event.target === this) AbsenApp.closePasteModal()">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-lg w-full p-5 sm:p-6">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-100">
+        <div>
+          <h3 class="text-base font-extrabold text-slate-900">Input Daftar Nama Siswa Sekaligus</h3>
+          <p class="text-xs text-slate-500 mt-0.5">Tempel (Paste) daftar nama siswa (1 nama per baris, boleh disertai nomor urut).</p>
+        </div>
+        <button type="button" onclick="AbsenApp.closePasteModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">✕</button>
+      </div>
+
+      <div class="mt-3.5">
+        <textarea
+          id="paste-names-textarea"
+          rows="8"
+          placeholder="Contoh:&#10;1. ABIZAR AL GIFARI&#10;2. AHMAD RIFALDY&#10;3. AIRA ADELIA&#10;4. ANDY ADITYA"
+          class="w-full p-3 text-xs font-semibold text-slate-800 bg-slate-50 border border-slate-300 rounded-xl outline-none focus:border-cyan-700 focus:bg-white transition"
+        ></textarea>
+        <div class="mt-2 flex items-center gap-4 text-xs font-semibold text-slate-600">
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="paste-mode" value="replace" checked class="accent-cyan-800" />
+            <span>Ganti seluruh daftar siswa</span>
+          </label>
+          <label class="inline-flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" name="paste-mode" value="append" class="accent-cyan-800" />
+            <span>Tambahkan ke bawah daftar</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="mt-5 flex justify-end gap-2">
+        <button type="button" onclick="AbsenApp.closePasteModal()" class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer">
+          Batal
+        </button>
+        <button type="button" onclick="AbsenApp.applyPastedNames()" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-cyan-800 hover:bg-cyan-900 text-white shadow-xs transition cursor-pointer">
+          Muat Daftar Siswa
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pop-up Animasi Elegan Berhasil Upload & Simpan Data -->
+  <div id="upload-success-popup" class="no-print hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm" onclick="if(event.target === this) UploadPopupUI.close()">
+    <div id="upload-popup-card" class="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 text-center relative overflow-hidden">
+      <div id="upload-popup-topbar" class="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-cyan-600 via-emerald-500 to-cyan-600"></div>
+
+      <div class="relative mx-auto w-16 h-16 flex items-center justify-center mt-1">
+        <span id="upload-popup-ring" class="animate-ping-ring absolute inset-0 rounded-full bg-emerald-400/35"></span>
+        <div id="upload-popup-iconbg" class="relative w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shadow-inner">
+          <svg class="w-9 h-9" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path class="animate-check-path" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.8" d="M5 13l4 4L19 7"/>
+          </svg>
+        </div>
+      </div>
+
+      <span id="upload-popup-badge" class="inline-block mt-3.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800">
+        Daftar Siswa Berhasil Dimuat
+      </span>
+      <h3 id="upload-popup-title" class="text-lg font-extrabold text-slate-900 mt-1">32 Siswa Siap Direkap!</h3>
+      <p id="upload-popup-filename" class="text-xs font-semibold text-slate-500 mt-0.5 truncate px-2">daftar_siswa.xlsx</p>
+
+      <div id="upload-popup-stats" class="mt-3.5 grid grid-cols-3 gap-2 text-center"></div>
+
+      <div id="upload-popup-desc" class="mt-3.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 leading-relaxed">
+        Daftar nama siswa otomatis aktif untuk <strong>Semester Ganjil (Jul–Des)</strong> maupun <strong>Semester Genap (Jan–Jun)</strong>. Silakan langsung isi angka <strong>S, I, A</strong> tiap bulan.
+      </div>
+
+      <div class="mt-5">
+        <button type="button" id="upload-popup-close-btn" onclick="UploadPopupUI.close()" class="w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-cyan-800 hover:bg-cyan-900 text-white shadow-sm transition cursor-pointer">
+          Mengerti &amp; Lanjutkan
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Kartu Melayang Ringkasan Siswa saat Hover pada Nama Siswa -->
+  <div id="student-hover-tooltip" class="no-print hidden fixed z-50 pointer-events-none w-72 rounded-2xl bg-slate-900/95 text-white p-3.5 shadow-2xl border border-slate-700/90 backdrop-blur-sm text-xs"></div>
+
+  <!-- =====================================================================
+       HEADER UTAMA & SAKELAR SEMESTER (GANJIL / GENAP)
+       ===================================================================== -->
+  <header class="no-print header-gradient text-white sticky top-0 z-30 shadow-md">
+    <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Kiri: Judul & Identitas Kelas -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-white/95 text-cyan-900 flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-sm sm:text-base font-extrabold tracking-tight">Rekap Absensi Siswa</h1>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-slate-950">
+              Persiapan Rapor
+            </span>
+          </div>
+          <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-cyan-100">
+            <span>Kelas:</span>
+            <input
+              type="text"
+              id="cfg-kelas"
+              value="VI.1"
+              oninput="AbsenApp.saveAndSyncHeader()"
+              class="w-16 px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-white font-bold text-[11px] outline-none focus:bg-white/25"
+            />
+            <span>• Tahun Ajaran:</span>
+            <input
+              type="text"
+              id="cfg-tapel"
+              value="2026/2027"
+              oninput="AbsenApp.saveAndSyncHeader()"
+              class="w-24 px-1.5 py-0.2 rounded bg-white/15 border border-white/25 text-white font-bold text-[11px] outline-none focus:bg-white/25"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Tengah: Switch Semester Ganjil (Jul-Des) vs Genap (Jan-Jun) -->
+      <div class="flex items-center bg-slate-950/30 p-1 rounded-xl border border-white/15">
+        <button
+          type="button"
+          id="btn-sem-ganjil"
+          onclick="AbsenApp.switchSemester('ganjil')"
+          class="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-white text-cyan-950 shadow-xs transition cursor-pointer"
+        >
+          Ganjil (Jul – Des)
+        </button>
+        <button
+          type="button"
+          id="btn-sem-genap"
+          onclick="AbsenApp.switchSemester('genap')"
+          class="px-3 py-1.5 rounded-lg text-xs font-bold text-cyan-100 hover:text-white transition cursor-pointer"
+        >
+          Genap (Jan – Jun)
+        </button>
+      </div>
+
+      <!-- Kanan: Tombol Simpan Data, Salin Rekap Rapor, Download Excel & Reset -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onclick="AbsenApp.manualSaveWithPopup()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-white/95 hover:bg-white text-cyan-950 shadow-sm transition cursor-pointer"
+          title="Simpan pekerjaan terakhir di browser perangkat Anda"
+        >
+          <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 13l4 4L19 7"/>
+          </svg>
+          <span>Simpan Data</span>
+        </button>
+
+        <button
+          type="button"
+          onclick="AbsenApp.copyRaporSummary()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-emerald-400 hover:bg-emerald-300 text-slate-950 shadow-sm transition cursor-pointer"
+          title="Salin kolom No, Nama Siswa, Total Sakit, Total Izin, dan Total Alpha untuk ditempel ke Excel / Rapor Digital"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2"/>
+          </svg>
+          <span>Salin Rekap Rapor</span>
+        </button>
+
+        <button
+          type="button"
+          onclick="AbsenApp.downloadExcel()"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-extrabold bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-sm transition cursor-pointer"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.3" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+          <span>Download Excel</span>
+        </button>
+
+        <button
+          type="button"
+          onclick="AbsenApp.resetAllData()"
+          class="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/90 hover:bg-rose-500 text-white border border-rose-300/30 transition cursor-pointer"
+          title="Bersihkan seluruh data kelas untuk memulai pekerjaan baru"
+        >
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+          </svg>
+          <span>Reset Pekerjaan</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       KONTEN UTAMA
+       ===================================================================== -->
+  <main class="flex-1 max-w-[1400px] w-full mx-auto px-4 sm:px-6 py-3.5 space-y-3">
+
+    <!-- 1. PANEL UPLOAD DAFTAR SISWA (NO & NAMA SISWA) + RINGKASAN TOTAL KELAS -->
+    <section class="no-print card-surface p-3 sm:p-3.5">
+      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <!-- Kiri: Upload Excel (No & Nama Siswa) + Paste Nama + Template -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick="document.getElementById('excel-students-input').click()"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-cyan-800 hover:bg-cyan-900 text-white shadow-xs transition cursor-pointer"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+            </svg>
+            <span>Upload Nama Siswa (.xlsx)</span>
+          </button>
+          <input type="file" id="excel-students-input" accept=".xlsx,.xls,.csv" onchange="AbsenApp.handleStudentsUpload(event)" class="hidden" />
+
+          <button
+            type="button"
+            onclick="AbsenApp.openPasteModal()"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-cyan-50 hover:bg-cyan-100 text-cyan-900 border border-cyan-200 transition cursor-pointer"
+          >
+            <span>📋 Tempel Daftar Nama</span>
+          </button>
+
+          <button
+            type="button"
+            onclick="AbsenApp.downloadStudentTemplate()"
+            class="px-2.5 py-2 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
+            title="Unduh template Excel sederhana yang hanya berisi kolom No dan Nama Siswa"
+          >
+            Template Excel (No &amp; Nama)
+          </button>
+        </div>
+
+        <!-- Kanan: Statistik Ringkas Semester Aktif -->
+        <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+          <span class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-200 text-slate-800">
+            Siswa: <strong id="stat-total-siswa">0</strong>
+          </span>
+          <span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">
+            Sakit (S): <strong id="stat-total-sakit">0</strong>
+          </span>
+          <span class="px-2.5 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-900">
+            Izin (I): <strong id="stat-total-izin">0</strong>
+          </span>
+          <span class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-800">
+            Alpha (A): <strong id="stat-total-alpha">0</strong>
+          </span>
+          <span id="save-status-badge" class="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800" title="Pekerjaan terakhir otomatis tersimpan di browser perangkat Anda">
+            💾 Tersimpan di perangkat
+          </span>
+        </div>
+      </div>
+
+      <!-- Baris Kedua: Pencarian, Filter Tampilan, & Petunjuk Navigasi Cepat -->
+      <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative">
+            <input
+              type="text"
+              id="search-student-input"
+              placeholder="Cari nama siswa..."
+              oninput="AbsenApp.onSearchChange(this.value)"
+              class="pl-7 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl outline-none focus:border-cyan-700 focus:bg-white w-48 sm:w-56 transition"
+            />
+            <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+          </div>
+
+          <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl text-[11px] font-bold">
+            <button type="button" id="filter-btn-all" onclick="AbsenApp.setFilter('all')" class="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs cursor-pointer">
+              Semua Siswa
+            </button>
+            <button type="button" id="filter-btn-absent" onclick="AbsenApp.setFilter('absent')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">
+              Ada Catatan (S/I/A &gt; 0)
+            </button>
+            <button type="button" id="filter-btn-warning" onclick="AbsenApp.setFilter('warning')" class="px-2.5 py-1 rounded-lg text-rose-700 hover:bg-rose-50 cursor-pointer">
+              Alpha ≥ 3 (<span id="stat-warning-count">0</span>)
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onclick="AbsenApp.addStudentRow()"
+            class="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 transition cursor-pointer"
+          >
+            + Tambah 1 Siswa
+          </button>
+        </div>
+
+        <div class="text-[11px] text-slate-500 flex items-center gap-2">
+          <span class="hidden sm:inline">Navigasi: <kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded text-[10px] font-bold">Enter</kbd> / <kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded text-[10px] font-bold">↑ ↓</kbd> pindah baris, <kbd class="px-1.5 py-0.5 bg-slate-100 border border-slate-300 rounded text-[10px] font-bold">← →</kbd> geser kolom bulan</span>
+          <span class="text-slate-300 hidden sm:inline">|</span>
+          <span class="font-semibold text-cyan-800">S = Sakit • I = Izin • A = Alpha</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. TABEL MODE A: REKAP BULANAN & TOTAL SEMESTER (SIAP RAPOR) -->
+    <section class="card-surface overflow-hidden">
+      <!-- Kop Cetak (Hanya tampil saat Print/PDF) -->
+      <div class="hidden print:block p-4 border-b-2 border-slate-800 text-center">
+        <h2 class="text-sm font-extrabold uppercase">REKAPITULASI KEHADIRAN PESERTA DIDIK (PERSIAPAN RAPOR)</h2>
+        <p id="print-subtitle" class="text-xs font-semibold mt-0.5">Kelas VI.1 — Semester Ganjil (Juli – Desember) — Tahun Ajaran 2026/2027</p>
+      </div>
+
+      <div class="overflow-x-auto max-h-[72vh]">
+        <table class="w-full text-xs border-collapse">
+          <thead id="absen-thead" class="sticky top-0 z-20">
+            <!-- Dirender dinamis oleh JavaScript sesuai Semester Ganjil / Genap -->
+          </thead>
+          <tbody id="absen-tbody" class="divide-y divide-slate-200 bg-white">
+            <!-- Dirender dinamis oleh JavaScript -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // UTILITAS UI (TOAST, MODAL KONFIRMASI, POPUP UPLOAD)
+    // =========================================================================
+    const ToastUI = {
+      show(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+
+        const colors = {
+          success: 'bg-emerald-800 text-white border-emerald-700',
+          error: 'bg-rose-700 text-white border-rose-600',
+          warning: 'bg-amber-500 text-slate-950 border-amber-400',
+          info: 'bg-slate-900 text-white border-slate-700'
+        };
+
+        const toast = document.createElement('div');
+        toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs font-bold transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        toast.textContent = message;
+        container.appendChild(toast);
+
+        requestAnimationFrame(() => toast.classList.remove('translate-y-2', 'opacity-0'));
+        setTimeout(() => {
+          toast.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => toast.remove(), 300);
+        }, 3500);
+      }
+    };
+
+    const ModalUI = {
+      open({ title, message, confirmText = 'Ya, Lanjutkan', onConfirm }) {
+        const modal = document.getElementById('custom-modal');
+        document.getElementById('modal-title').textContent = title || 'Konfirmasi';
+        document.getElementById('modal-message').textContent = message || '';
+        const btn = document.getElementById('modal-confirm-btn');
+        btn.textContent = confirmText;
+        btn.onclick = () => {
+          this.close();
+          if (typeof onConfirm === 'function') onConfirm();
+        };
+        modal.classList.remove('hidden');
+      },
+      close() {
+        document.getElementById('custom-modal')?.classList.add('hidden');
+      }
+    };
+
+    const UploadPopupUI = {
+      show({ mode = 'upload', count = 0, fileName = '', subtitle = '', statsHtml = '', descriptionHtml = '' }) {
+        const overlay = document.getElementById('upload-success-popup');
+        const card = document.getElementById('upload-popup-card');
+        if (!overlay || !card) return;
+
+        const isSave = mode === 'save';
+        const topBar = document.getElementById('upload-popup-topbar');
+        const ring = document.getElementById('upload-popup-ring');
+        const iconBg = document.getElementById('upload-popup-iconbg');
+        const badge = document.getElementById('upload-popup-badge');
+        const titleEl = document.getElementById('upload-popup-title');
+        const fileEl = document.getElementById('upload-popup-filename');
+        const statsEl = document.getElementById('upload-popup-stats');
+        const descEl = document.getElementById('upload-popup-desc');
+        const closeBtn = document.getElementById('upload-popup-close-btn');
+
+        if (isSave) {
+          topBar.className = 'absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-emerald-500 via-cyan-600 to-emerald-500';
+          ring.className = 'animate-ping-ring absolute inset-0 rounded-full bg-emerald-400/35';
+          iconBg.className = 'relative w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shadow-inner';
+          badge.className = 'inline-block mt-3.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800';
+          badge.textContent = 'Pekerjaan Berhasil Disimpan';
+          titleEl.textContent = 'Rekap Absensi Tersimpan Aman!';
+          closeBtn.className = 'w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm transition cursor-pointer';
+          closeBtn.textContent = 'Selesai & Kembali ke Tabel';
+        } else {
+          topBar.className = 'absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-cyan-600 via-emerald-500 to-cyan-600';
+          ring.className = 'animate-ping-ring absolute inset-0 rounded-full bg-cyan-400/35';
+          iconBg.className = 'relative w-16 h-16 rounded-full bg-cyan-100 text-cyan-800 flex items-center justify-center shadow-inner';
+          badge.className = 'inline-block mt-3.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-cyan-100 text-cyan-900';
+          badge.textContent = 'Daftar Siswa Berhasil Dimuat';
+          titleEl.textContent = `${count} Siswa Siap Direkap!`;
+          closeBtn.className = 'w-full py-2.5 px-4 rounded-xl text-xs sm:text-sm font-extrabold bg-cyan-800 hover:bg-cyan-900 text-white shadow-sm transition cursor-pointer';
+          closeBtn.textContent = 'Mulai Rekap Absensi';
+        }
+
+        fileEl.textContent = subtitle || fileName || 'daftar_siswa.xlsx';
+
+        if (statsEl) {
+          statsEl.innerHTML = statsHtml || `
+            <div class="p-2 rounded-xl bg-slate-50 border border-slate-200/80">
+              <div class="text-[10px] font-bold text-slate-400 uppercase">Jumlah Siswa</div>
+              <div class="text-sm font-extrabold text-slate-900 mt-0.5">${count}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-cyan-50/70 border border-cyan-200/80">
+              <div class="text-[10px] font-bold text-cyan-800 uppercase">Semester</div>
+              <div class="text-xs font-extrabold text-cyan-950 mt-1">Ganjil &amp; Genap</div>
+            </div>
+            <div class="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+              <div class="text-[10px] font-bold text-emerald-700 uppercase">Penyimpanan</div>
+              <div class="text-xs font-extrabold text-emerald-800 mt-1">Tersimpan</div>
+            </div>
+          `;
+        }
+
+        if (descEl) {
+          descEl.innerHTML = descriptionHtml || 'Daftar nama siswa otomatis aktif untuk <strong>Semester Ganjil (Jul–Des)</strong> maupun <strong>Semester Genap (Jan–Jun)</strong>. Semua perubahan tersimpan otomatis di perangkat Anda.';
+        }
+
+        card.classList.remove('animate-popup-card');
+        void card.offsetWidth;
+        card.classList.add('animate-popup-card');
+
+        overlay.classList.remove('hidden');
+        setTimeout(() => closeBtn?.focus(), 50);
+      },
+      close() {
+        document.getElementById('upload-success-popup')?.classList.add('hidden');
+      }
+    };
+
+    // =========================================================================
+    // APLIKASI UTAMA REKAP ABSENSI SISWA (MODE A - REKAP BULANAN SIAP RAPOR)
+    // =========================================================================
+    const AbsenApp = {
+      STORAGE_KEY: 'mikurikulum_rekap_absensi_rapor_v1',
+      activeSemester: 'ganjil', // 'ganjil' (Jul-Des) | 'genap' (Jan-Jun)
+      filterMode: 'all', // 'all' | 'absent' | 'warning'
+      searchQuery: '',
+
+      SEMESTER_MONTHS: {
+        ganjil: [
+          { key: 'jul', short: 'Jul', full: 'Juli' },
+          { key: 'agt', short: 'Agt', full: 'Agustus' },
+          { key: 'sep', short: 'Sep', full: 'September' },
+          { key: 'okt', short: 'Okt', full: 'Oktober' },
+          { key: 'nov', short: 'Nov', full: 'November' },
+          { key: 'des', short: 'Des', full: 'Desember' }
+        ],
+        genap: [
+          { key: 'jan', short: 'Jan', full: 'Januari' },
+          { key: 'feb', short: 'Feb', full: 'Februari' },
+          { key: 'mar', short: 'Mar', full: 'Maret' },
+          { key: 'apr', short: 'Apr', full: 'April' },
+          { key: 'mei', short: 'Mei', full: 'Mei' },
+          { key: 'jun', short: 'Jun', full: 'Juni' }
+        ]
+      },
+
+      students: [],
+
+      createEmptyAttendance() {
+        return {
+          ganjil: {
+            jul: { s: 0, i: 0, a: 0 },
+            agt: { s: 0, i: 0, a: 0 },
+            sep: { s: 0, i: 0, a: 0 },
+            okt: { s: 0, i: 0, a: 0 },
+            nov: { s: 0, i: 0, a: 0 },
+            des: { s: 0, i: 0, a: 0 }
+          },
+          genap: {
+            jan: { s: 0, i: 0, a: 0 },
+            feb: { s: 0, i: 0, a: 0 },
+            mar: { s: 0, i: 0, a: 0 },
+            apr: { s: 0, i: 0, a: 0 },
+            mei: { s: 0, i: 0, a: 0 },
+            jun: { s: 0, i: 0, a: 0 }
+          }
+        };
+      },
+
+      init() {
+        const loaded = this.loadFromStorage();
+        if (!loaded) {
+          const sampleNames = [
+            'ABIZAR AL GIFARI',
+            'AHMAD RIFALDY',
+            'AIRA ADELIA',
+            'ANDY ADITYA',
+            'ASRAF AL GHIFARI'
+          ];
+          this.students = sampleNames.map((nama, idx) => ({
+            id: `STD-${idx + 1}`,
+            nama,
+            absen: this.createEmptyAttendance()
+          }));
+          this.students[0].absen.ganjil.agt.s = 1;
+          this.students[0].absen.ganjil.okt.i = 1;
+          this.students[1].absen.ganjil.sep.a = 2;
+          this.students[1].absen.ganjil.nov.a = 1;
+          this.saveToStorage();
+        }
+        this.syncSemesterButtons();
+        this.render();
+      },
+
+      escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      },
+
+      updatePrintSubtitle() {
+        const printSub = document.getElementById('print-subtitle');
+        if (!printSub) return;
+        const kelas = document.getElementById('cfg-kelas')?.value || 'VI.1';
+        const tapel = document.getElementById('cfg-tapel')?.value || '2026/2027';
+        const semLabel = this.activeSemester === 'ganjil'
+          ? 'Semester Ganjil (Juli – Desember)'
+          : 'Semester Genap (Januari – Juni)';
+        printSub.textContent = `Kelas ${kelas} — ${semLabel} — Tahun Ajaran ${tapel}`;
+      },
+
+      saveAndSyncHeader() {
+        this.updatePrintSubtitle();
+        this.saveToStorage();
+      },
+
+      switchSemester(sem) {
+        if (sem !== 'ganjil' && sem !== 'genap') return;
+        this.activeSemester = sem;
+        this.syncSemesterButtons();
+        this.render();
+        this.saveToStorage();
+      },
+
+      syncSemesterButtons() {
+        const btnGanjil = document.getElementById('btn-sem-ganjil');
+        const btnGenap = document.getElementById('btn-sem-genap');
+        const isGanjil = this.activeSemester === 'ganjil';
+
+        if (btnGanjil) {
+          btnGanjil.className = isGanjil
+            ? 'px-3 py-1.5 rounded-lg text-xs font-extrabold bg-white text-cyan-950 shadow-xs transition cursor-pointer'
+            : 'px-3 py-1.5 rounded-lg text-xs font-bold text-cyan-100 hover:text-white transition cursor-pointer';
+        }
+        if (btnGenap) {
+          btnGenap.className = !isGanjil
+            ? 'px-3 py-1.5 rounded-lg text-xs font-extrabold bg-white text-cyan-950 shadow-xs transition cursor-pointer'
+            : 'px-3 py-1.5 rounded-lg text-xs font-bold text-cyan-100 hover:text-white transition cursor-pointer';
+        }
+        this.updatePrintSubtitle();
+      },
+
+      onSearchChange(val) {
+        this.searchQuery = String(val || '').trim().toLowerCase();
+        this.render();
+      },
+
+      setFilter(mode) {
+        this.filterMode = mode;
+        ['all', 'absent', 'warning'].forEach(key => {
+          const btn = document.getElementById(`filter-btn-${key}`);
+          if (!btn) return;
+          const active = key === mode;
+          if (key === 'warning') {
+            btn.className = active
+              ? 'px-2.5 py-1 rounded-lg bg-rose-600 text-white shadow-2xs cursor-pointer'
+              : 'px-2.5 py-1 rounded-lg text-rose-700 hover:bg-rose-50 cursor-pointer';
+          } else {
+            btn.className = active
+              ? 'px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs cursor-pointer'
+              : 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer';
+          }
+        });
+        this.render();
+      },
+
+      getStudentSemesterTotals(student, sem = this.activeSemester) {
+        const months = this.SEMESTER_MONTHS[sem] || [];
+        const semData = student?.absen?.[sem] || {};
+        let s = 0;
+        let i = 0;
+        let a = 0;
+        months.forEach(m => {
+          const cell = semData[m.key] || { s: 0, i: 0, a: 0 };
+          s += Number(cell.s || 0);
+          i += Number(cell.i || 0);
+          a += Number(cell.a || 0);
+        });
+        return { s, i, a, total: s + i + a };
+      },
+
+      updateRowSummaryDom(originalIdx) {
+        const student = this.students[originalIdx];
+        if (!student) return;
+        const tot = this.getStudentSemesterTotals(student, this.activeSemester);
+
+        const sEl = document.getElementById(`row-tot-s-${originalIdx}`);
+        const iEl = document.getElementById(`row-tot-i-${originalIdx}`);
+        const aEl = document.getElementById(`row-tot-a-${originalIdx}`);
+        const jmlEl = document.getElementById(`row-tot-jml-${originalIdx}`);
+
+        if (sEl) {
+          sEl.textContent = tot.s;
+          sEl.className = `inline-flex items-center justify-center min-w-[1.65rem] px-1.5 py-0.5 rounded-md font-extrabold text-xs ${tot.s > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'text-slate-400'}`;
+        }
+        if (iEl) {
+          iEl.textContent = tot.i;
+          iEl.className = `inline-flex items-center justify-center min-w-[1.65rem] px-1.5 py-0.5 rounded-md font-extrabold text-xs ${tot.i > 0 ? 'bg-sky-100 text-sky-900 border border-sky-300' : 'text-slate-400'}`;
+        }
+        if (aEl) {
+          aEl.textContent = tot.a;
+          aEl.className = `inline-flex items-center justify-center min-w-[1.65rem] px-1.5 py-0.5 rounded-md font-extrabold text-xs ${tot.a >= 3 ? 'bg-rose-600 text-white shadow-2xs' : tot.a > 0 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'text-slate-400'}`;
+        }
+        if (jmlEl) {
+          jmlEl.textContent = tot.total;
+          jmlEl.className = `font-extrabold text-xs ${tot.total > 0 ? 'text-slate-900' : 'text-slate-400'}`;
+        }
+      },
+
+      updateGlobalSummaryDom() {
+        let totalS = 0;
+        let totalI = 0;
+        let totalA = 0;
+        let warningCount = 0;
+
+        this.students.forEach(st => {
+          const tot = this.getStudentSemesterTotals(st, this.activeSemester);
+          totalS += tot.s;
+          totalI += tot.i;
+          totalA += tot.a;
+          if (tot.a >= 3) warningCount++;
+        });
+
+        const siswaEl = document.getElementById('stat-total-siswa');
+        const sakitEl = document.getElementById('stat-total-sakit');
+        const izinEl = document.getElementById('stat-total-izin');
+        const alphaEl = document.getElementById('stat-total-alpha');
+        const warnEl = document.getElementById('stat-warning-count');
+
+        if (siswaEl) siswaEl.textContent = this.students.length;
+        if (sakitEl) sakitEl.textContent = totalS;
+        if (izinEl) izinEl.textContent = totalI;
+        if (alphaEl) alphaEl.textContent = totalA;
+        if (warnEl) warnEl.textContent = warningCount;
+      },
+
+      onCellInput(originalIdx, monthKey, type, inputEl) {
+        const student = this.students[originalIdx];
+        if (!student) return;
+
+        let num = parseInt(inputEl.value, 10);
+        if (Number.isNaN(num) || num < 0) num = 0;
+        if (num > 31) {
+          num = 31;
+          inputEl.value = '31';
+        }
+
+        if (!student.absen) student.absen = this.createEmptyAttendance();
+        if (!student.absen[this.activeSemester]) student.absen[this.activeSemester] = {};
+        if (!student.absen[this.activeSemester][monthKey]) {
+          student.absen[this.activeSemester][monthKey] = { s: 0, i: 0, a: 0 };
+        }
+        student.absen[this.activeSemester][monthKey][type] = num;
+
+        inputEl.classList.remove('has-sakit', 'has-izin', 'has-alpha');
+        if (num > 0) {
+          if (type === 's') inputEl.classList.add('has-sakit');
+          else if (type === 'i') inputEl.classList.add('has-izin');
+          else if (type === 'a') inputEl.classList.add('has-alpha');
+        }
+
+        this.updateRowSummaryDom(originalIdx);
+        this.updateGlobalSummaryDom();
+        this.saveToStorage();
+      },
+
+      onCellBlur(inputEl) {
+        const val = parseInt(inputEl.value, 10);
+        if (Number.isNaN(val) || val <= 0) {
+          inputEl.value = '';
+        }
+      },
+
+      onCellKeyDown(event, visibleRowPos, colPos) {
+        const maxCols = (this.SEMESTER_MONTHS[this.activeSemester]?.length || 6) * 3;
+        let targetRow = visibleRowPos;
+        let targetCol = colPos;
+
+        if (event.key === 'Enter' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          targetRow = visibleRowPos + 1;
+        } else if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          targetRow = visibleRowPos - 1;
+        } else if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          if (colPos + 1 < maxCols) {
+            targetCol = colPos + 1;
+          }
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          if (colPos - 1 >= 0) {
+            targetCol = colPos - 1;
+          }
+        } else {
+          return;
+        }
+
+        const nextInput = document.querySelector(`input.absen-input[data-vrow="${targetRow}"][data-vcol="${targetCol}"]`);
+        if (nextInput) {
+          nextInput.focus();
+          nextInput.select();
+
+          // Pastikan kolom bulan yang dituju tidak tertutup kolom sticky kiri/kanan saat geser horizontal
+          const scrollWrap = nextInput.closest('.overflow-x-auto');
+          const nameSticky = scrollWrap?.querySelector('th.sticky-col-name');
+          const summarySticky = scrollWrap?.querySelector('th.sticky-col-summary');
+          if (scrollWrap && nameSticky && summarySticky) {
+            const inputRect = nextInput.getBoundingClientRect();
+            const leftSafe = nameSticky.getBoundingClientRect().right;
+            const rightSafe = summarySticky.getBoundingClientRect().left;
+
+            if (inputRect.left < leftSafe + 6) {
+              scrollWrap.scrollLeft -= (leftSafe + 12 - inputRect.left);
+            } else if (inputRect.right > rightSafe - 6) {
+              scrollWrap.scrollLeft += (inputRect.right - rightSafe + 12);
+            }
+          }
+        }
+      },
+
+      onStudentNameChange(originalIdx, newName) {
+        const student = this.students[originalIdx];
+        if (!student) return;
+        const trimmed = String(newName || '').trim();
+        if (trimmed) {
+          student.nama = trimmed;
+          this.saveToStorage();
+        }
+      },
+
+      addStudentRow() {
+        const nextNum = this.students.length + 1;
+        this.students.push({
+          id: `STD-${Date.now()}-${nextNum}`,
+          nama: `PESERTA DIDIK ${nextNum}`,
+          absen: this.createEmptyAttendance()
+        });
+        this.saveToStorage();
+        this.render();
+        ToastUI.show('Baris siswa baru ditambahkan.', 'success');
+      },
+
+      removeStudentRow(originalIdx) {
+        const student = this.students[originalIdx];
+        if (!student) return;
+
+        ModalUI.open({
+          title: 'Hapus Siswa dari Daftar?',
+          message: `Apakah Anda yakin ingin menghapus "${student.nama}" beserta catatan absensinya?`,
+          confirmText: 'Ya, Hapus',
+          onConfirm: () => {
+            this.students.splice(originalIdx, 1);
+            this.hideStudentTooltip();
+            this.saveToStorage();
+            this.render();
+            ToastUI.show('Siswa dihapus dari daftar.', 'info');
+          }
+        });
+      },
+
+      // =======================================================================
+      // KARTU DETAIL HOVER PADA NAMA SISWA
+      // =======================================================================
+      showStudentTooltip(event, originalIdx) {
+        const student = this.students[originalIdx];
+        const tooltip = document.getElementById('student-hover-tooltip');
+        if (!student || !tooltip) return;
+
+        const ganjilTot = this.getStudentSemesterTotals(student, 'ganjil');
+        const genapTot = this.getStudentSemesterTotals(student, 'genap');
+        const months = this.SEMESTER_MONTHS[this.activeSemester] || [];
+        const semData = student.absen?.[this.activeSemester] || {};
+
+        const monthlyChips = months.map(m => {
+          const c = semData[m.key] || { s: 0, i: 0, a: 0 };
+          const hasAny = (c.s + c.i + c.a) > 0;
+          return `
+            <div class="px-2 py-1 rounded-lg bg-slate-800/90 border border-slate-700/80 flex items-center justify-between text-[10px]">
+              <span class="font-bold text-slate-300">${m.short}</span>
+              <span class="font-extrabold ${hasAny ? 'text-amber-300' : 'text-slate-500'}">
+                S:${c.s} I:${c.i} A:${c.a}
+              </span>
+            </div>
+          `;
+        }).join('');
+
+        tooltip.innerHTML = `
+          <div class="pb-2 border-b border-slate-700/80">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-cyan-300">Ringkasan Kehadiran Siswa</div>
+            <div class="text-xs font-extrabold text-white truncate mt-0.5">${this.escapeHtml(student.nama)}</div>
+          </div>
+
+          <div class="mt-2 grid grid-cols-2 gap-1.5 text-[11px]">
+            <div class="p-2 rounded-xl ${this.activeSemester === 'ganjil' ? 'bg-cyan-950/90 border border-cyan-600/70' : 'bg-slate-800/80 border border-slate-700'}">
+              <div class="text-[10px] font-bold text-cyan-300">Ganjil (Jul–Des)</div>
+              <div class="font-extrabold text-white mt-0.5">S:${ganjilTot.s} • I:${ganjilTot.i} • A:${ganjilTot.a}</div>
+            </div>
+            <div class="p-2 rounded-xl ${this.activeSemester === 'genap' ? 'bg-cyan-950/90 border border-cyan-600/70' : 'bg-slate-800/80 border border-slate-700'}">
+              <div class="text-[10px] font-bold text-amber-300">Genap (Jan–Jun)</div>
+              <div class="font-extrabold text-white mt-0.5">S:${genapTot.s} • I:${genapTot.i} • A:${genapTot.a}</div>
+            </div>
+          </div>
+
+          <div class="mt-2">
+            <div class="text-[10px] text-slate-400 font-semibold mb-1">Rincian Bulanan (${this.activeSemester === 'ganjil' ? 'Ganjil' : 'Genap'}):</div>
+            <div class="grid grid-cols-2 gap-1">
+              ${monthlyChips}
+            </div>
+          </div>
+        `;
+
+        tooltip.classList.remove('hidden');
+        this.moveStudentTooltip(event);
+      },
+
+      moveStudentTooltip(event) {
+        const tooltip = document.getElementById('student-hover-tooltip');
+        if (!tooltip || tooltip.classList.contains('hidden')) return;
+
+        const pad = 14;
+        const rect = tooltip.getBoundingClientRect();
+        let left = event.clientX + 16;
+        let top = event.clientY + 14;
+
+        if (left + rect.width > window.innerWidth - pad) {
+          left = Math.max(pad, event.clientX - rect.width - 14);
+        }
+        if (top + rect.height > window.innerHeight - pad) {
+          top = Math.max(pad, window.innerHeight - rect.height - pad);
+        }
+
+        tooltip.style.left = `${left}px`;
+        tooltip.style.top = `${top}px`;
+      },
+
+      hideStudentTooltip() {
+        document.getElementById('student-hover-tooltip')?.classList.add('hidden');
+      },
+
+      // =======================================================================
+      // RENDER TABEL UTAMA MODE A (REKAP BULANAN & TOTAL SEMESTER)
+      // =======================================================================
+      render() {
+        const thead = document.getElementById('absen-thead');
+        const tbody = document.getElementById('absen-tbody');
+        const months = this.SEMESTER_MONTHS[this.activeSemester] || [];
+
+        if (thead) {
+          thead.innerHTML = `
+            <tr class="bg-cyan-50 text-cyan-950 font-extrabold uppercase text-[10px] tracking-wider border-b border-cyan-200">
+              <th rowspan="2" class="sticky-col-no bg-cyan-50 py-2.5 px-2 text-center w-11 min-w-[2.75rem] border-r border-cyan-200">No</th>
+              <th rowspan="2" class="sticky-col-name bg-cyan-50 py-2.5 px-3 text-left min-w-[215px] w-[215px] border-r border-cyan-200">Nama Peserta Didik</th>
+              ${months.map(m => `
+                <th colspan="3" class="py-2 px-1 text-center border-r border-cyan-200/90 bg-slate-50/90 text-slate-800">${m.full}</th>
+              `).join('')}
+              <th rowspan="2" class="sticky-col-summary bg-amber-100 text-amber-950 p-0 border-l-2 border-amber-300 min-w-[204px] w-[204px]">
+                <div class="py-1.5 px-2 text-center border-b border-amber-300/80 text-[10px]">
+                  Total ${this.activeSemester === 'ganjil' ? 'Ganjil' : 'Genap'}
+                </div>
+                <div class="grid grid-cols-4 text-center py-1 text-[10px]">
+                  <span class="text-amber-900">S</span>
+                  <span class="text-sky-900">I</span>
+                  <span class="text-rose-800">A</span>
+                  <span class="text-slate-900">Jml</span>
+                </div>
+              </th>
+              <th rowspan="2" class="no-print bg-cyan-50 py-2 px-2 text-center w-12">Hapus</th>
+            </tr>
+            <tr class="bg-slate-50 text-[10px] font-extrabold border-b-2 border-cyan-200">
+              ${months.map(() => `
+                <th class="py-1 px-0.5 text-center text-amber-800 w-10">S</th>
+                <th class="py-1 px-0.5 text-center text-sky-800 w-10">I</th>
+                <th class="py-1 px-0.5 text-center text-rose-700 w-10 border-r border-slate-200">A</th>
+              `).join('')}
+            </tr>
+          `;
+        }
+
+        if (!tbody) return;
+
+        // Filter daftar siswa sesuai pencarian & filter aktif tanpa menghilangkan indeks aslinya
+        const filteredItems = this.students
+          .map((student, originalIdx) => ({ student, originalIdx }))
+          .filter(({ student }) => {
+            if (this.searchQuery && !student.nama.toLowerCase().includes(this.searchQuery)) {
+              return false;
+            }
+            const tot = this.getStudentSemesterTotals(student, this.activeSemester);
+            if (this.filterMode === 'absent') return tot.total > 0;
+            if (this.filterMode === 'warning') return tot.a >= 3;
+            return true;
+          });
+
+        const totalColSpan = 4 + months.length * 3;
+
+        if (this.students.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="${totalColSpan}" class="py-12 px-4 text-center text-slate-500">
+                <p class="font-extrabold text-sm text-slate-700">Daftar peserta didik masih kosong.</p>
+                <p class="text-xs mt-1">Klik <strong>Upload Nama Siswa (.xlsx)</strong>, <strong>📋 Tempel Daftar Nama</strong>, atau <strong>+ Tambah 1 Siswa</strong> untuk memulai.</p>
+              </td>
+            </tr>
+          `;
+        } else if (filteredItems.length === 0) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="${totalColSpan}" class="py-10 px-4 text-center text-slate-500">
+                <p class="font-bold text-sm text-slate-700">Tidak ada siswa yang sesuai dengan filter / kata kunci pencarian.</p>
+              </td>
+            </tr>
+          `;
+        } else {
+          tbody.innerHTML = filteredItems.map(({ student, originalIdx }, visibleRowPos) => {
+            const semData = student.absen?.[this.activeSemester] || {};
+            const tot = this.getStudentSemesterTotals(student, this.activeSemester);
+
+            let colCounter = 0;
+            const monthCellsHtml = months.map(m => {
+              const cell = semData[m.key] || { s: 0, i: 0, a: 0 };
+              const sVal = Number(cell.s || 0);
+              const iVal = Number(cell.i || 0);
+              const aVal = Number(cell.a || 0);
+
+              const colS = colCounter++;
+              const colI = colCounter++;
+              const colA = colCounter++;
+
+              return `
+                <td class="py-1.5 px-0.5 text-center">
+                  <input
+                    type="number"
+                    min="0"
+                    max="31"
+                    placeholder="-"
+                    value="${sVal > 0 ? sVal : ''}"
+                    data-vrow="${visibleRowPos}"
+                    data-vcol="${colS}"
+                    onfocus="this.select()"
+                    oninput="AbsenApp.onCellInput(${originalIdx}, '${m.key}', 's', this)"
+                    onblur="AbsenApp.onCellBlur(this)"
+                    onkeydown="AbsenApp.onCellKeyDown(event, ${visibleRowPos}, ${colS})"
+                    class="absen-input ${sVal > 0 ? 'has-sakit' : ''}"
+                    title="${this.escapeHtml(student.nama)} — ${m.full} (Sakit)"
+                  />
+                </td>
+                <td class="py-1.5 px-0.5 text-center">
+                  <input
+                    type="number"
+                    min="0"
+                    max="31"
+                    placeholder="-"
+                    value="${iVal > 0 ? iVal : ''}"
+                    data-vrow="${visibleRowPos}"
+                    data-vcol="${colI}"
+                    onfocus="this.select()"
+                    oninput="AbsenApp.onCellInput(${originalIdx}, '${m.key}', 'i', this)"
+                    onblur="AbsenApp.onCellBlur(this)"
+                    onkeydown="AbsenApp.onCellKeyDown(event, ${visibleRowPos}, ${colI})"
+                    class="absen-input ${iVal > 0 ? 'has-izin' : ''}"
+                    title="${this.escapeHtml(student.nama)} — ${m.full} (Izin)"
+                  />
+                </td>
+                <td class="py-1.5 px-0.5 text-center border-r border-slate-200">
+                  <input
+                    type="number"
+                    min="0"
+                    max="31"
+                    placeholder="-"
+                    value="${aVal > 0 ? aVal : ''}"
+                    data-vrow="${visibleRowPos}"
+                    data-vcol="${colA}"
+                    onfocus="this.select()"
+                    oninput="AbsenApp.onCellInput(${originalIdx}, '${m.key}', 'a', this)"
+                    onblur="AbsenApp.onCellBlur(this)"
+                    onkeydown="AbsenApp.onCellKeyDown(event, ${visibleRowPos}, ${colA})"
+                    class="absen-input ${aVal > 0 ? 'has-alpha' : ''}"
+                    title="${this.escapeHtml(student.nama)} — ${m.full} (Alpha)"
+                  />
+                </td>
+              `;
+            }).join('');
+
+            return `
+              <tr class="group hover:bg-slate-50 transition-colors">
+                <td class="sticky-col-no bg-white group-hover:bg-slate-50 py-1.5 px-2 text-center font-bold text-slate-500 border-r border-slate-200">
+                  ${originalIdx + 1}
+                </td>
+
+                <td
+                  onmouseenter="AbsenApp.showStudentTooltip(event, ${originalIdx})"
+                  onmousemove="AbsenApp.moveStudentTooltip(event)"
+                  onmouseleave="AbsenApp.hideStudentTooltip()"
+                  class="sticky-col-name bg-white group-hover:bg-cyan-50/60 py-1.5 px-2.5 border-r border-slate-200 cursor-help"
+                >
+                  <input
+                    type="text"
+                    value="${this.escapeHtml(student.nama)}"
+                    onchange="AbsenApp.onStudentNameChange(${originalIdx}, this.value)"
+                    class="w-full text-xs font-bold text-slate-900 bg-transparent border border-transparent hover:border-slate-300 focus:border-cyan-700 focus:bg-white rounded-lg px-1.5 py-1 outline-none transition"
+                  />
+                </td>
+
+                ${monthCellsHtml}
+
+                <td class="sticky-col-summary bg-amber-50/95 group-hover:bg-amber-50 border-l-2 border-amber-300 p-0">
+                  <div class="grid grid-cols-4 items-center text-center py-1.5 px-1">
+                    <div>
+                      <span id="row-tot-s-${originalIdx}" class="inline-flex items-center justify-center min-w-[1.65rem] px-1.5 py-0.5 rounded-md font-extrabold text-xs ${tot.s > 0 ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'text-slate-400'}">
+                        ${tot.s}
+                      </span>
+                    </div>
+                    <div>
+                      <span id="row-tot-i-${originalIdx}" class="inline-flex items-center justify-center min-w-[1.65rem] px-1.5 py-0.5 rounded-md font-extrabold text-xs ${tot.i > 0 ? 'bg-sky-100 text-sky-900 border border-sky-300' : 'text-slate-400'}">
+                        ${tot.i}
+                      </span>
+                    </div>
+                    <div>
+                      <span id="row-tot-a-${originalIdx}" class="inline-flex items-center justify-center min-w-[1.65rem] px-1.5 py-0.5 rounded-md font-extrabold text-xs ${tot.a >= 3 ? 'bg-rose-600 text-white shadow-2xs' : tot.a > 0 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'text-slate-400'}">
+                        ${tot.a}
+                      </span>
+                    </div>
+                    <div>
+                      <span id="row-tot-jml-${originalIdx}" class="font-extrabold text-xs ${tot.total > 0 ? 'text-slate-900' : 'text-slate-400'}">
+                        ${tot.total}
+                      </span>
+                    </div>
+                  </div>
+                </td>
+
+                <td class="no-print py-1.5 px-1.5 text-center">
+                  <button
+                    type="button"
+                    onclick="AbsenApp.removeStudentRow(${originalIdx})"
+                    title="Hapus siswa"
+                    class="p-1.5 rounded-lg text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition cursor-pointer"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/>
+                    </svg>
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join('');
+        }
+
+        this.updateGlobalSummaryDom();
+      },
+
+      // =======================================================================
+      // UPLOAD DAFTAR NAMA SISWA (EXCEL / CSV) & TEMPEL DAFTAR NAMA
+      // =======================================================================
+      handleStudentsUpload(event) {
+        const file = event.target?.files?.[0];
+        if (!file) return;
+
+        if (typeof XLSX === 'undefined') {
+          ToastUI.show('Library Excel belum termuat. Periksa koneksi internet Anda.', 'error');
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const matrix = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+
+            // Cari baris header jika ada
+            let headerRowIdx = -1;
+            let namaColIdx = -1;
+
+            for (let r = 0; r < Math.min(20, matrix.length); r++) {
+              const row = matrix[r] || [];
+              const foundCol = row.findIndex(cell => /nama\s*(siswa|peserta\s*didik)?/i.test(String(cell ?? '').trim()));
+              if (foundCol !== -1) {
+                headerRowIdx = r;
+                namaColIdx = foundCol;
+                break;
+              }
+            }
+
+            // Jika tidak ada header eksplisit, deteksi kolom teks pertama (biasanya kolom ke-2 setelah No)
+            let startRow = 0;
+            if (headerRowIdx !== -1) {
+              startRow = headerRowIdx + 1;
+            } else {
+              for (let r = 0; r < Math.min(10, matrix.length); r++) {
+                const row = matrix[r] || [];
+                const textCol = row.findIndex(cell => {
+                  const s = String(cell ?? '').trim();
+                  return s.length >= 2 && Number.isNaN(Number(s)) && !/^(no\.?|nama)/i.test(s);
+                });
+                if (textCol !== -1) {
+                  namaColIdx = textCol;
+                  startRow = r;
+                  break;
+                }
+              }
+            }
+
+            if (namaColIdx === -1) {
+              ToastUI.show('Tidak ditemukan kolom daftar nama siswa di dalam file Excel.', 'error');
+              return;
+            }
+
+            const footerRegex = /^(jumlah|total|mengetahui|kepala\s*sekolah|wali\s*kelas|guru|nip\.?)/i;
+            const extractedNames = [];
+
+            for (let r = startRow; r < matrix.length; r++) {
+              const row = matrix[r] || [];
+              const rawName = String(row[namaColIdx] ?? '').replace(/\s+/g, ' ').trim();
+              if (!rawName) continue;
+              if (footerRegex.test(rawName)) break;
+              if (!Number.isNaN(Number(rawName))) continue;
+              extractedNames.push(rawName);
+            }
+
+            if (extractedNames.length === 0) {
+              ToastUI.show('Daftar nama siswa di file Excel kosong atau tidak terbaca.', 'error');
+              return;
+            }
+
+            this.students = extractedNames.map((nama, idx) => ({
+              id: `STD-${Date.now()}-${idx + 1}`,
+              nama,
+              absen: this.createEmptyAttendance()
+            }));
+
+            this.saveToStorage();
+            this.render();
+
+            UploadPopupUI.show({
+              mode: 'upload',
+              count: this.students.length,
+              fileName: file.name
+            });
+          } catch (err) {
+            console.error(err);
+            ToastUI.show('Gagal membaca file Excel daftar nama siswa.', 'error');
+          } finally {
+            event.target.value = '';
+          }
+        };
+        reader.readAsArrayBuffer(file);
+      },
+
+      openPasteModal() {
+        const modal = document.getElementById('paste-names-modal');
+        const textarea = document.getElementById('paste-names-textarea');
+        if (textarea) textarea.value = '';
+        modal?.classList.remove('hidden');
+        setTimeout(() => textarea?.focus(), 50);
+      },
+
+      closePasteModal() {
+        document.getElementById('paste-names-modal')?.classList.add('hidden');
+      },
+
+      applyPastedNames() {
+        const rawText = document.getElementById('paste-names-textarea')?.value || '';
+        const mode = document.querySelector('input[name="paste-mode"]:checked')?.value || 'replace';
+
+        const names = rawText
+          .split(/\r?\n/)
+          .map(line => line.replace(/^\s*\d+[\.\)\-\:\t]+\s*/, '').replace(/\s+/g, ' ').trim())
+          .filter(name => name.length > 0 && Number.isNaN(Number(name)));
+
+        if (names.length === 0) {
+          ToastUI.show('Silakan tempel minimal 1 nama siswa terlebih dahulu.', 'warning');
+          return;
+        }
+
+        const newObjects = names.map((nama, idx) => ({
+          id: `STD-${Date.now()}-${idx + 1}`,
+          nama,
+          absen: this.createEmptyAttendance()
+        }));
+
+        if (mode === 'append') {
+          this.students = [...this.students, ...newObjects];
+        } else {
+          this.students = newObjects;
+        }
+
+        this.closePasteModal();
+        this.saveToStorage();
+        this.render();
+
+        UploadPopupUI.show({
+          mode: 'upload',
+          count: newObjects.length,
+          fileName: mode === 'append' ? 'Penambahan Daftar Nama' : 'Input Daftar Nama Siswa'
+        });
+      },
+
+      downloadStudentTemplate() {
+        if (typeof XLSX === 'undefined') {
+          ToastUI.show('Library Excel belum termuat.', 'error');
+          return;
+        }
+
+        const rows = [
+          ['No', 'Nama Siswa'],
+          [1, 'ABIZAR AL GIFARI'],
+          [2, 'AHMAD RIFALDY'],
+          [3, 'AIRA ADELIA'],
+          [4, 'ANDY ADITYA'],
+          [5, 'ASRAF AL GHIFARI']
+        ];
+
+        const ws = XLSX.utils.aoa_to_sheet(rows);
+        ws['!cols'] = [{ wch: 6 }, { wch: 32 }];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Daftar_Siswa');
+        XLSX.writeFile(wb, 'Template_Daftar_Nama_Siswa.xlsx');
+        ToastUI.show('Template Excel (No & Nama Siswa) berhasil diunduh.', 'success');
+      },
+
+      // =======================================================================
+      // PENYIMPANAN OTOMATIS DI BROWSER & TOMBOL RESET PEKERJAAN
+      // =======================================================================
+      saveToStorage() {
+        try {
+          const payload = {
+            kelas: document.getElementById('cfg-kelas')?.value || 'VI.1',
+            tapel: document.getElementById('cfg-tapel')?.value || '2026/2027',
+            activeSemester: this.activeSemester,
+            students: this.students,
+            updatedAt: new Date().toISOString()
+          };
+          localStorage.setItem(this.STORAGE_KEY, JSON.stringify(payload));
+
+          const badge = document.getElementById('save-status-badge');
+          if (badge) {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            badge.textContent = `💾 Tersimpan (${hh}:${mm})`;
+          }
+        } catch (err) {
+          // Abaikan jika penyimpanan lokal dibatasi browser
+        }
+      },
+
+      loadFromStorage() {
+        try {
+          const raw = localStorage.getItem(this.STORAGE_KEY);
+          if (!raw) return false;
+          const saved = JSON.parse(raw);
+          if (!saved || typeof saved !== 'object' || !Array.isArray(saved.students)) return false;
+
+          const kelasEl = document.getElementById('cfg-kelas');
+          const tapelEl = document.getElementById('cfg-tapel');
+          if (kelasEl && saved.kelas !== undefined) kelasEl.value = saved.kelas;
+          if (tapelEl && saved.tapel !== undefined) tapelEl.value = saved.tapel;
+          if (saved.activeSemester === 'ganjil' || saved.activeSemester === 'genap') {
+            this.activeSemester = saved.activeSemester;
+          }
+
+          this.students = saved.students.map((st, idx) => ({
+            id: st.id || `STD-${idx + 1}`,
+            nama: st.nama || `PESERTA DIDIK ${idx + 1}`,
+            absen: st.absen || this.createEmptyAttendance()
+          }));
+
+          return true;
+        } catch (err) {
+          return false;
+        }
+      },
+
+      manualSaveWithPopup() {
+        this.saveToStorage();
+        let totalS = 0;
+        let totalI = 0;
+        let totalA = 0;
+
+        this.students.forEach(st => {
+          const tot = this.getStudentSemesterTotals(st, this.activeSemester);
+          totalS += tot.s;
+          totalI += tot.i;
+          totalA += tot.a;
+        });
+
+        const kelas = document.getElementById('cfg-kelas')?.value || 'VI.1';
+        const semLabel = this.activeSemester === 'ganjil' ? 'Semester Ganjil' : 'Semester Genap';
+
+        UploadPopupUI.show({
+          mode: 'save',
+          count: this.students.length,
+          subtitle: `Kelas ${kelas} • ${semLabel} (${this.students.length} Siswa)`,
+          statsHtml: `
+            <div class="p-2 rounded-xl bg-amber-50 border border-amber-200/80">
+              <div class="text-[10px] font-bold text-amber-800 uppercase">Total Sakit</div>
+              <div class="text-sm font-extrabold text-amber-950 mt-0.5">${totalS}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-sky-50 border border-sky-200/80">
+              <div class="text-[10px] font-bold text-sky-800 uppercase">Total Izin</div>
+              <div class="text-sm font-extrabold text-sky-950 mt-0.5">${totalI}</div>
+            </div>
+            <div class="p-2 rounded-xl bg-rose-50 border border-rose-200/80">
+              <div class="text-[10px] font-bold text-rose-800 uppercase">Total Alpha</div>
+              <div class="text-sm font-extrabold text-rose-950 mt-0.5">${totalA}</div>
+            </div>
+          `,
+          descriptionHtml: 'Seluruh data absensi <strong>Semester Ganjil</strong> dan <strong>Semester Genap</strong> tersimpan aman di perangkat ini dan akan langsung muncul kembali saat aplikasi dibuka ulang.'
+        });
+      },
+
+      resetAllData() {
+        ModalUI.open({
+          title: 'Reset Seluruh Pekerjaan?',
+          message: 'Semua daftar nama siswa dan catatan Sakit, Izin, Alpha (Ganjil & Genap) akan dihapus agar Anda bisa memulai kelas baru.\n\nPastikan Anda sudah mengunduh Excel rekap sebelumnya jika diperlukan.',
+          confirmText: 'Ya, Reset Semua',
+          onConfirm: () => {
+            this.students = [];
+            try {
+              localStorage.removeItem(this.STORAGE_KEY);
+            } catch (err) {
+              // Abaikan
+            }
+            this.render();
+            ToastUI.show('Pekerjaan berhasil di-reset. Silakan upload daftar nama siswa baru.', 'success');
+          }
+        });
+      },
+
+      // =======================================================================
+      // SALIN REKAP SIAP RAPOR & DOWNLOAD EXCEL (.XLSX) 2 SEMESTER
+      // =======================================================================
+      async copyRaporSummary() {
+        if (this.students.length === 0) {
+          ToastUI.show('Belum ada data siswa untuk disalin.', 'warning');
+          return;
+        }
+
+        const lines = [
+          ['No', 'Nama Siswa', 'Sakit', 'Izin', 'Alpha'].join('\t'),
+          ...this.students.map((st, idx) => {
+            const tot = this.getStudentSemesterTotals(st, this.activeSemester);
+            return [idx + 1, st.nama, tot.s, tot.i, tot.a].join('\t');
+          })
+        ];
+        const tsvText = lines.join('\n');
+
+        try {
+          await navigator.clipboard.writeText(tsvText);
+          ToastUI.show('Rekap Total S, I, A berhasil disalin! Siap ditempel (Ctrl+V) ke Excel / Rapor Digital.', 'success');
+        } catch (err) {
+          const tempArea = document.createElement('textarea');
+          tempArea.value = tsvText;
+          document.body.appendChild(tempArea);
+          tempArea.select();
+          document.execCommand('copy');
+          tempArea.remove();
+          ToastUI.show('Rekap Total S, I, A berhasil disalin ke clipboard!', 'success');
+        }
+      },
+
+      buildSemesterSheet(semKey) {
+        const months = this.SEMESTER_MONTHS[semKey] || [];
+        const kelas = document.getElementById('cfg-kelas')?.value || 'VI.1';
+        const tapel = document.getElementById('cfg-tapel')?.value || '2026/2027';
+        const semTitle = semKey === 'ganjil'
+          ? 'SEMESTER GANJIL (JULI – DESEMBER)'
+          : 'SEMESTER GENAP (JANUARI – JUNI)';
+
+        const headerRows = [
+          [`REKAPITULASI KEHADIRAN PESERTA DIDIK — ${semTitle}`],
+          [`KELAS: ${kelas} | TAHUN AJARAN: ${tapel}`],
+          [],
+          [
+            'No',
+            'Nama Siswa',
+            ...months.flatMap(m => [`${m.short} (S)`, `${m.short} (I)`, `${m.short} (A)`]),
+            'Total Sakit',
+            'Total Izin',
+            'Total Alpha',
+            'Jumlah Tidak Hadir'
+          ]
+        ];
+
+        const dataRows = this.students.map((st, idx) => {
+          const semData = st.absen?.[semKey] || {};
+          const tot = this.getStudentSemesterTotals(st, semKey);
+          const monthlyNums = months.flatMap(m => {
+            const c = semData[m.key] || { s: 0, i: 0, a: 0 };
+            return [Number(c.s || 0), Number(c.i || 0), Number(c.a || 0)];
+          });
+
+          return [
+            idx + 1,
+            st.nama,
+            ...monthlyNums,
+            tot.s,
+            tot.i,
+            tot.a,
+            tot.total
+          ];
+        });
+
+        const ws = XLSX.utils.aoa_to_sheet([...headerRows, ...dataRows]);
+        ws['!cols'] = [
+          { wch: 5 },
+          { wch: 30 },
+          ...months.flatMap(() => [{ wch: 7 }, { wch: 7 }, { wch: 7 }]),
+          { wch: 11 },
+          { wch: 10 },
+          { wch: 11 },
+          { wch: 17 }
+        ];
+        return ws;
+      },
+
+      downloadExcel() {
+        if (typeof XLSX === 'undefined') {
+          ToastUI.show('Library Excel belum termuat.', 'error');
+          return;
+        }
+        if (this.students.length === 0) {
+          ToastUI.show('Belum ada data siswa untuk diunduh.', 'warning');
+          return;
+        }
+
+        const kelas = (document.getElementById('cfg-kelas')?.value || 'Kelas').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, this.buildSemesterSheet('ganjil'), 'Ganjil_Jul_Des');
+        XLSX.utils.book_append_sheet(wb, this.buildSemesterSheet('genap'), 'Genap_Jan_Jun');
+
+        XLSX.writeFile(wb, `Rekap_Absensi_Rapor_${kelas}.xlsx`);
+        ToastUI.show('File Excel (.xlsx) berisi Semester Ganjil & Genap berhasil diunduh!', 'success');
+      }
+    };
+
+    document.addEventListener('DOMContentLoaded', () => {
+      AbsenApp.init();
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          UploadPopupUI.close();
+          ModalUI.close();
+          AbsenApp.closePasteModal();
+        }
+      });
+    });
+  </script>
+</body>
+</html>
